@@ -1,0 +1,1328 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Monopoly Cash Manager (Local)</title>
+  <style>
+    :root{
+      --bg:#0b0f14;
+      --panel:#121926;
+      --panel2:#0f1622;
+      --text:#e8eef8;
+      --muted:#9fb0c7;
+      --acc:#5eead4;
+      --bad:#fb7185;
+      --gold:#fbbf24;
+    }
+    *{ box-sizing:border-box; }
+    body{ margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); }
+    header{ padding:14px 16px; border-bottom:1px solid rgba(255,255,255,.08); background:linear-gradient(180deg, rgba(94,234,212,.08), transparent 60%); }
+    header .top{ display:flex; align-items:center; gap:10px; }
+    header h1{ margin:0; font-size:15px; letter-spacing:.2px; font-weight:700; }
+    header .sub{ margin-top:6px; color:var(--muted); font-size:12px; line-height:1.4; }
+
+    main{
+      display:grid;
+      grid-template-columns: 1fr 360px; /* 右ログ細め */
+      gap:12px;
+      padding:12px;
+      align-items:start;
+    }
+    @media (max-width: 980px){
+      main{ grid-template-columns:1fr; }
+    }
+
+    .card{ background:var(--panel); border:1px solid rgba(255,255,255,.08); border-radius:14px; padding:12px; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+    .row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .grow{ flex:1 1 auto; }
+    .muted{ color:var(--muted); }
+    .small{ font-size:12px; }
+    .mono{ font-variant-numeric: tabular-nums; font-feature-settings:"tnum"; }
+
+    .btn{
+      appearance:none; border:1px solid rgba(255,255,255,.12); background:var(--panel2);
+      color:var(--text); padding:10px 12px; border-radius:12px; cursor:pointer;
+      font-weight:650; font-size:12px; letter-spacing:.2px;
+    }
+    .btn:hover{ border-color: rgba(94,234,212,.35); }
+    .btn:disabled{ opacity:.5; cursor:not-allowed; }
+    .btn.primary{ background: rgba(94,234,212,.14); border-color: rgba(94,234,212,.35); }
+    .btn.danger{ background: rgba(251,113,133,.14); border-color: rgba(251,113,133,.35); }
+    .btn.ghost{ background: transparent; }
+    .btn.icon{ padding:10px 10px; width:40px; display:grid; place-items:center; }
+
+    input, select{
+      background: rgba(255,255,255,.06);
+      border:1px solid rgba(255,255,255,.12);
+      color:var(--text);
+      padding:10px 10px;
+      border-radius:12px;
+      outline:none;
+      font-size:13px;
+    }
+    select{ cursor:pointer; background: var(--panel2); color: var(--text); }
+    select option{ background: var(--panel2); color: var(--text); }
+
+    .sep{ height:1px; background: rgba(255,255,255,.08); margin:12px 0; }
+    .tag{
+      display:inline-flex; align-items:center; gap:6px;
+      border:1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.04);
+      padding:6px 10px; border-radius:999px; font-size:12px; color:var(--muted);
+    }
+
+    /* ==== Board ==== */
+    .board{ position:relative; }
+    .board-inner{
+      display:grid;
+      grid-template-columns: 1fr;
+      gap:10px;
+    }
+    .bank-slot{ }
+    .players{
+      display:grid;
+      grid-template-columns: repeat(2, 1fr); /* ノートPC4人想定：2x2が安定 */
+      gap:10px;
+    }
+    @media (max-width: 520px){ .players{ grid-template-columns:1fr; } }
+
+    .p{
+      background: rgba(255,255,255,.04);
+      border:1px solid rgba(255,255,255,.10);
+      border-radius:14px;
+      padding:12px;
+      position:relative;
+      user-select:none;
+      min-height:88px;
+      overflow:hidden;
+    }
+    .p::before{
+      content:"";
+      position:absolute; left:0; top:0; bottom:0;
+      width:6px;
+      background: var(--accent, rgba(255,255,255,.18));
+      opacity:.9;
+    }
+    .p.bank{ --accent: rgba(251,191,36,.85); }
+
+    .p .name{ font-weight:750; font-size:14px; letter-spacing:.2px; display:flex; align-items:center; gap:8px; }
+    .dot{
+      width:10px; height:10px; border-radius:999px;
+      background: var(--accent, rgba(255,255,255,.18));
+      border:1px solid rgba(255,255,255,.18);
+      flex:0 0 auto;
+    }
+
+    .p .bal-wrap{ margin-top:6px; position:relative; height:30px; }
+    .p .bal{ font-size:22px; font-weight:850; line-height:30px; }
+    .p .bal.neg{ color: var(--bad); }
+
+    .p .hint{ margin-top:8px; font-size:12px; color:var(--muted); }
+
+    .p .drag{
+      position:absolute; right:10px; top:10px;
+      width:34px; height:34px; border-radius:12px;
+      display:grid; place-items:center;
+      border:1px solid rgba(255,255,255,.14);
+      background: rgba(255,255,255,.05);
+      cursor: grab; font-size:16px;
+    }
+    .p .drag:active{ cursor: grabbing; }
+
+    .p.drop-ok{ outline:2px solid rgba(94,234,212,.6); outline-offset:2px; }
+    .p.drop-bad{ outline:2px solid rgba(251,113,133,.6); outline-offset:2px; }
+
+    /* 送金エフェクト */
+    @keyframes floatUpFade {
+      0%   { transform: translateY(0); opacity: 0; }
+      15%  { opacity: 1; }
+      100% { transform: translateY(-16px); opacity: 0; }
+    }
+    .delta-fx{
+      position:absolute;
+      left:0;
+      top:-2px;             /* 残高数字の直上 */
+      font-weight:900;
+      font-size:13px;
+      letter-spacing:.2px;
+      pointer-events:none;
+      animation: floatUpFade 0.5s ease-out forwards;
+      text-shadow: 0 8px 20px rgba(0,0,0,.45);
+    }
+    .delta-fx.pos{ color: var(--acc); }
+    .delta-fx.neg{ color: var(--bad); }
+
+    /* ==== Right log panel ==== */
+    .log-mini{ border:1px solid rgba(255,255,255,.08); border-radius:12px; overflow:hidden; margin-top:10px; }
+    .log-mini table{ width:100%; border-collapse:collapse; }
+    .log-mini th, .log-mini td{ padding:8px 10px; border-bottom:1px solid rgba(255,255,255,.06); text-align:left; font-size:12px; }
+    .log-mini thead th{ background: rgba(15,22,34,.95); color:var(--muted); font-weight:700; }
+    .pill{
+      display:inline-block;
+      padding:3px 8px;
+      border-radius:999px;
+      border:1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.04);
+      color:var(--muted);
+      font-size:11px;
+      max-width: 180px;
+      overflow:hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .amt{ font-weight:850; }
+    .amt.pos{ color: var(--acc); }
+    .amt.neg{ color: var(--bad); }
+
+    /* ==== Slide-in Player Management ==== */
+    .drawer-backdrop{
+      position:fixed; inset:0; background: rgba(0,0,0,.55);
+      display:none; z-index: 9990;
+    }
+    .drawer{
+      position:fixed;
+      top:0; left:0;
+      width:min(480px, 92vw);
+      height:100%;
+      background: rgba(18,25,38,.98);
+      border-right:1px solid rgba(255,255,255,.10);
+      box-shadow: 30px 0 90px rgba(0,0,0,.6);
+      transform: translateX(-105%);
+      transition: transform .18s ease-out;
+      z-index: 9991;
+      padding:12px;
+      overflow:auto;
+    }
+    .drawer.open{ transform: translateX(0); }
+
+    .pm-table{ width:100%; border:1px solid rgba(255,255,255,.08); border-radius:12px; overflow:hidden; margin-top:10px; }
+    .pm-table table{ width:100%; border-collapse:collapse; }
+    .pm-table th, .pm-table td{ padding:8px 10px; border-bottom:1px solid rgba(255,255,255,.06); text-align:left; font-size:12px; vertical-align:top; }
+    .pm-table thead th{ position:sticky; top:0; background: rgba(15,22,34,.95); backdrop-filter: blur(8px); z-index:1; color:var(--muted); font-weight:700; }
+
+    .pm-badge{
+      display:inline-block;
+      padding:2px 8px;
+      border-radius:999px;
+      border:1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.04);
+      color:var(--muted);
+      font-size:11px;
+    }
+
+    .name-edit{
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      cursor:text;
+    }
+    .name-edit:hover{
+      text-decoration: underline;
+      text-decoration-color: rgba(94,234,212,.45);
+      text-underline-offset: 2px;
+    }
+    .name-input{
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 10px;
+      font-size: 12px;
+    }
+
+    /* color picker */
+    .color-cell{ position:relative; }
+    .color-btn{
+      width:34px; height:22px;
+      border-radius:10px;
+      border:1px solid rgba(255,255,255,.14);
+      background: rgba(255,255,255,.06);
+      display:inline-flex; align-items:center; justify-content:center;
+      cursor:pointer;
+    }
+    .color-btn .sw{ width:14px; height:14px; border-radius:999px; border:1px solid rgba(255,255,255,.18); background: var(--c,#fff); }
+    .palette{
+      position:absolute;
+      top:28px; left:0;
+      padding:8px;
+      background: rgba(18,25,38,.98);
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:12px;
+      box-shadow:0 18px 60px rgba(0,0,0,.45);
+      display:none;
+      z-index:10;
+    }
+    .palette.open{ display:block; }
+    .swatches{ display:grid; grid-template-columns: repeat(6, 22px); gap:8px; }
+    .swatch{
+      width:22px; height:22px; border-radius:999px;
+      border:1px solid rgba(255,255,255,.16);
+      cursor:pointer;
+    }
+    .swatch:hover{ outline:2px solid rgba(94,234,212,.45); outline-offset:2px; }
+
+    /* ==== Transfer modal ==== */
+    .modal-backdrop{
+      position:fixed; inset:0; background: rgba(0,0,0,.55);
+      display:none; align-items:center; justify-content:center;
+      padding:16px;
+      z-index: 10000;
+    }
+    .modal{
+      width:min(720px, 100%);
+      background:var(--panel);
+      border:1px solid rgba(255,255,255,.10);
+      border-radius:16px;
+      padding:14px;
+      box-shadow:0 20px 60px rgba(0,0,0,.45);
+    }
+    .modal h2{ margin:0; font-size:14px; font-weight:850; }
+    .kbd{ border:1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); padding:2px 6px; border-radius:8px; font-size:11px; color:var(--muted); }
+
+    .btnpad{ display:grid; gap:8px; margin-top:10px; }
+    .btngrid{
+      display:grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr)); /* 上下で列揃え */
+      gap:8px;
+    }
+    .btngrid .btn{ width:100%; padding:8px 10px; border-radius:12px; text-align:center; }
+
+    /* Full log modal */
+    .modal-log{ max-height:72vh; overflow:auto; margin-top:10px; border-radius:12px; border:1px solid rgba(255,255,255,.08); }
+    .modal-log table{ width:100%; border-collapse:collapse; }
+    .modal-log th, .modal-log td{ padding:8px 10px; border-bottom:1px solid rgba(255,255,255,.06); text-align:left; font-size:12px; }
+    .modal-log thead th{ position:sticky; top:0; background: rgba(15,22,34,.95); color:var(--muted); font-weight:700; z-index:1; }
+
+    .toast{
+      position:fixed; left:14px; bottom:14px;
+      background: rgba(18,25,38,.92); border:1px solid rgba(255,255,255,.10);
+      padding:10px 12px; border-radius:12px; font-size:12px; color:var(--muted);
+      display:none;
+      z-index: 20000;
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>Monopoly Cash Manager（ローカル）</h1>
+    <div class="grow"></div>
+    <button class="btn icon" id="btnOpenDrawer" title="プレイヤー管理">⚙</button>
+    <button class="btn" id="btnSaveLocal">保存</button>
+  </div>
+  <div class="sub">
+    💸 をドラッグで送金 → 金額入力 → <span class="kbd">Enter</span>で確定 / <span class="kbd">Esc</span>でキャンセル。<br/>
+    残高はマイナスOK（マイナスは赤）。Ctrl/Cmd+Sで保存、Ctrl/Cmd+ZでUndo。
+  </div>
+</header>
+
+<main>
+  <!-- Left / Center: Board -->
+  <section class="card board" aria-label="board">
+    <div class="row">
+      <div class="tag">状態: <span id="statusText">未保存</span></div>
+      <div class="grow"></div>
+      <button class="btn" id="btnUndo" disabled>Undo</button>
+      <button class="btn" id="btnRedo" disabled>Redo</button>
+      <button class="btn ghost" id="btnReset">初期化</button>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="board-inner">
+      <div class="bank-slot" id="bankWrap"></div>
+      <div class="players" id="players"></div>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="row">
+      <div class="tag">銀行</div>
+      <div class="grow"></div>
+      <label class="small muted">モード:</label>
+      <select id="bankMode">
+        <option value="infinite">∞（無限）</option>
+        <option value="finite">有限</option>
+      </select>
+      <input id="bankBalance" class="mono" inputmode="numeric" placeholder="有限の場合のみ" style="width: 160px;" />
+    </div>
+  </section>
+
+  <!-- Right: Log mini -->
+  <section class="card" aria-label="log-mini">
+    <div class="row">
+      <div class="tag">ログ（最新10件）</div>
+      <div class="grow"></div>
+      <button class="btn" id="btnOpenLog">全ログ</button>
+    </div>
+
+    <div class="log-mini" id="logMiniWrap" role="region" aria-label="transaction log mini">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:62px;">時刻</th>
+            <th>From→To</th>
+            <th style="width:74px;">金額</th>
+          </tr>
+        </thead>
+        <tbody id="logMiniBody"></tbody>
+      </table>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="row">
+      <div class="tag">保存/読み込み</div>
+      <div class="grow"></div>
+      <button class="btn" id="btnExport">Export</button>
+      <button class="btn" id="btnImport">Import</button>
+      <input type="file" id="fileImport" accept="application/json" hidden />
+    </div>
+  </section>
+</main>
+
+<!-- Player Management Drawer -->
+<div class="drawer-backdrop" id="drawerBackdrop"></div>
+<aside class="drawer" id="drawer" aria-label="player management drawer">
+  <div class="row">
+    <div class="tag">プレイヤー管理</div>
+    <div class="grow"></div>
+    <button class="btn ghost" id="btnCloseDrawer">閉じる</button>
+  </div>
+
+  <div class="sep"></div>
+
+  <div class="row">
+    <button class="btn primary" id="btnAddPlayer">追加（自動命名）</button>
+    <div class="grow"></div>
+    <span class="small muted">追加時: 残高1500</span>
+  </div>
+
+  <div class="row" style="margin-top:10px;">
+    <button class="btn" id="btnSetInitialAll">一括セット</button>
+    <div class="grow"></div>
+    <span class="small muted">名前クリックで編集 / 色変更 / 削除(無効化)</span>
+  </div>
+
+  <div class="pm-table" aria-label="player management list">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:54px;">色</th>
+          <th>名前</th>
+          <th style="width:90px;">状態</th>
+          <th style="width:120px;">操作</th>
+        </tr>
+      </thead>
+      <tbody id="pmBody"></tbody>
+    </table>
+  </div>
+</aside>
+
+<!-- Transfer Modal -->
+<div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-label="transfer modal">
+  <div class="modal">
+    <div class="row">
+      <h2 class="grow">送金</h2>
+      <button class="btn ghost" id="btnCloseModal">閉じる</button>
+    </div>
+    <div class="small muted" id="modalRoute" style="margin-top:6px;"></div>
+
+    <div class="sep"></div>
+
+    <div class="row" style="gap:12px; align-items:flex-start;">
+      <div style="flex:1 1 320px;">
+        <div class="small muted">金額</div>
+        <input id="modalAmount" class="mono" inputmode="numeric" placeholder="例: 200" style="width:100%; margin-top:6px;" />
+
+        <div class="btnpad" aria-label="amount buttons">
+          <div class="btngrid" aria-label="increase buttons">
+            <button class="btn" data-delta="+1">+1</button>
+            <button class="btn" data-delta="+10">+10</button>
+            <button class="btn" data-delta="+100">+100</button>
+            <button class="btn" data-delta="+1000">+1000</button>
+          </div>
+          <div class="btngrid" aria-label="decrease buttons">
+            <button class="btn" data-delta="-1">-1</button>
+            <button class="btn" data-delta="-10">-10</button>
+            <button class="btn" data-delta="-100">-100</button>
+            <button class="btn" data-delta="-1000">-1000</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="flex:1 1 320px;">
+        <div class="small muted">タグ</div>
+        <select id="modalTag" style="width:100%; margin-top:6px;">
+          <option value="家賃">家賃</option>
+          <option value="税">税</option>
+          <option value="報酬">報酬</option>
+          <option value="罰金">罰金</option>
+          <option value="取引" selected>取引</option>
+          <option value="その他">その他</option>
+        </select>
+
+        <div class="small muted" style="margin-top:12px;">メモ</div>
+        <input id="modalMemo" placeholder="例: 〇〇の家賃" style="width:100%; margin-top:6px;" />
+      </div>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="row">
+      <button class="btn primary" id="btnConfirm">確定（Enter）</button>
+      <button class="btn danger" id="btnCancel">キャンセル（Esc）</button>
+      <div class="grow"></div>
+      <span class="small muted">ショートカット: <span class="kbd">Enter</span> / <span class="kbd">Esc</span></span>
+    </div>
+  </div>
+</div>
+
+<!-- Full Log Modal -->
+<div class="modal-backdrop" id="logBackdrop" role="dialog" aria-modal="true" aria-label="full log modal">
+  <div class="modal">
+    <div class="row">
+      <h2 class="grow">全ログ</h2>
+      <button class="btn ghost" id="btnCloseLog">閉じる</button>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="row">
+      <div class="tag">フィルタ</div>
+    </div>
+    <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; margin-top:10px;">
+      <select id="filterActor"><option value="">関係者: 全員</option></select>
+      <select id="filterTag">
+        <option value="">タグ: 全部</option>
+        <option value="家賃">家賃</option>
+        <option value="税">税</option>
+        <option value="報酬">報酬</option>
+        <option value="罰金">罰金</option>
+        <option value="取引">取引</option>
+        <option value="その他">その他</option>
+        <option value="取り消し">取り消し</option>
+      </select>
+      <input id="filterText" placeholder="メモ検索" />
+    </div>
+
+    <div class="modal-log" id="logWrap" role="region" aria-label="transaction log full">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:72px;">時刻</th>
+            <th style="width:160px;">From → To</th>
+            <th style="width:96px;">金額</th>
+            <th style="width:86px;">タグ</th>
+            <th>メモ</th>
+          </tr>
+        </thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+  const fmt = (n) => new Intl.NumberFormat("ja-JP").format(n);
+
+  const pad2 = (n) => String(n).padStart(2,"0");
+  const nowHHMM = () => {
+    const d = new Date();
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  };
+  const nowYYYYMMDD_HHMMSS = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+  };
+
+  const uid = () => Math.random().toString(36).slice(2,10) + "-" + Date.now().toString(36);
+  const clampInt = (v) => {
+    const n = Number(String(v).replace(/[^\d-]/g, ""));
+    return Number.isFinite(n) ? Math.trunc(n) : 0;
+  };
+  const toast = (msg) => {
+    const el = $("#toast");
+    el.textContent = msg;
+    el.style.display = "block";
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.style.display = "none", 1600);
+  };
+
+  const COLOR_SWATCHES = [
+    "#22c55e", "#06b6d4", "#3b82f6", "#a78bfa", "#f472b6", "#fb7185",
+    "#f59e0b", "#fbbf24", "#e5e7eb", "#94a3b8", "#64748b", "#14b8a6"
+  ];
+
+  const STORAGE_KEY = "monopoly_cash_manager_v8";
+
+  const defaultState = () => ({
+    bank: { id: "bank", name: "銀行", infinite: true, balance: 0 },
+    players: [
+      { id: "p1", name: "A", balance: 1500, active: true, color: "#3b82f6" },
+      { id: "p2", name: "B", balance: 1500, active: true, color: "#22c55e" },
+      { id: "p3", name: "C", balance: 1500, active: true, color: "#a78bfa" },
+      { id: "p4", name: "D", balance: 1500, active: true, color: "#f59e0b" },
+    ],
+    transactions: [],
+    undoStack: [],
+    redoStack: [],
+    lastSavedAt: null,
+  });
+
+  let state = loadLocal() ?? migratePrev(loadRaw("monopoly_cash_manager_v7")) ?? defaultState();
+
+  function loadRaw(key){
+    try{ const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch { return null; }
+  }
+  function migratePrev(prev){
+    if (!prev) return null;
+    if (!prev.bank || !Array.isArray(prev.players) || !Array.isArray(prev.transactions)) return null;
+    prev.players = prev.players.map((p, i) => ({
+      color: p.color || COLOR_SWATCHES[i % COLOR_SWATCHES.length],
+      active: (p.active ?? true),
+      ...p
+    }));
+    prev.undoStack = [];
+    prev.redoStack = [];
+    return prev;
+  }
+
+  function snapshot() {
+    return JSON.stringify({ bank: state.bank, players: state.players, transactions: state.transactions });
+  }
+  function restoreFromSnap(snapStr) {
+    const o = JSON.parse(snapStr);
+    state.bank = o.bank;
+    state.players = o.players.map((p,i) => ({
+      color: p.color || COLOR_SWATCHES[i%COLOR_SWATCHES.length],
+      active: (p.active ?? true),
+      ...p
+    }));
+    state.transactions = o.transactions;
+  }
+  function pushUndo(reason="") {
+    state.undoStack.push(snapshot());
+    if (state.undoStack.length > 200) state.undoStack.shift();
+    state.redoStack = [];
+    renderUndoRedo();
+    $("#statusText").textContent = reason ? `未保存（${reason}）` : "未保存";
+  }
+
+  function saveLocal() {
+    const payload = { ...state, undoStack: [], redoStack: [], lastSavedAt: Date.now() };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    state.lastSavedAt = payload.lastSavedAt;
+    $("#statusText").textContent = `保存済み（${new Date(state.lastSavedAt).toLocaleString("ja-JP")}）`;
+    toast("保存した");
+  }
+  function loadLocal() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (!o.bank || !Array.isArray(o.players) || !Array.isArray(o.transactions)) return null;
+      o.undoStack = [];
+      o.redoStack = [];
+      o.players = o.players.map((p,i) => ({
+        color: p.color || COLOR_SWATCHES[i%COLOR_SWATCHES.length],
+        active: (p.active ?? true),
+        ...p
+      }));
+      return o;
+    } catch { return null; }
+  }
+
+  function getAccountName(id) {
+    if (id === state.bank.id) return state.bank.name;
+    const p = state.players.find(x => x.id === id);
+    return p ? p.name : "???";
+  }
+  function isAccountActive(id){
+    if (id === state.bank.id) return true;
+    const p = state.players.find(x => x.id === id);
+    return !!p?.active;
+  }
+  function getAccountBalance(id) {
+    if (id === state.bank.id) return state.bank.infinite ? null : state.bank.balance;
+    const p = state.players.find(x => x.id === id);
+    return p?.balance ?? 0;
+  }
+  function setAccountBalance(id, newBal) {
+    if (id === state.bank.id) {
+      if (!state.bank.infinite) state.bank.balance = newBal;
+      return;
+    }
+    const p = state.players.find(x => x.id === id);
+    if (p) p.balance = newBal;
+  }
+  function getAccent(id){
+    if (id === state.bank.id) return "rgba(251,191,36,.85)";
+    const p = state.players.find(x => x.id === id);
+    return p?.color || "rgba(255,255,255,.18)";
+  }
+
+  function canTransfer(fromId, toId, amount) {
+    if (!isAccountActive(fromId) || !isAccountActive(toId)) return { ok:false, msg:"非アクティブのプレイヤーは送金に使えない" };
+    if (amount <= 0) return { ok:false, msg:"金額は1以上" };
+    if (fromId === toId) return { ok:false, msg:"同じ相手には送れない" };
+    return { ok:true };
+  }
+
+  // エフェクト用：残高エリア参照
+  const balWrapMap = new Map(); // id -> element
+  function triggerDeltaFx(accountId, delta){
+    const wrap = balWrapMap.get(accountId);
+    if (!wrap || delta === 0) return;
+
+    const el = document.createElement("div");
+    el.className = "delta-fx " + (delta >= 0 ? "pos" : "neg");
+    const sign = delta >= 0 ? "+" : "−";
+    el.textContent = `${sign}${fmt(Math.abs(delta))}`;
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 520);
+  }
+
+  function applyTransfer({ fromId, toId, amount, tag, memo }) {
+    const chk = canTransfer(fromId, toId, amount);
+    if (!chk.ok) { toast(chk.msg); return false; }
+
+    const fromBal = getAccountBalance(fromId);
+    const toBal = getAccountBalance(toId);
+
+    if (fromBal !== null) setAccountBalance(fromId, fromBal - amount);
+    if (toBal !== null) setAccountBalance(toId, toBal + amount);
+
+    state.transactions.push({
+      id: uid(),
+      ts: Date.now(),
+      time: nowHHMM(),
+      fromId, toId,
+      amount,
+      tag: tag || "取引",
+      memo: memo || "",
+    });
+
+    renderAll();
+
+    // ★送金タイミングで0.5秒エフェクト
+    triggerDeltaFx(fromId, -amount);
+    triggerDeltaFx(toId, +amount);
+
+    return true;
+  }
+
+  function renderAll() {
+    renderBank();
+    renderPlayers();
+    renderPlayerMgmt();
+    renderFilters();
+    renderLogMini();
+    renderLogFull();
+    renderUndoRedo();
+    renderStatus();
+  }
+
+  function renderStatus() {
+    if (state.lastSavedAt) {
+      if (state.undoStack.length) $("#statusText").textContent = "未保存";
+      else $("#statusText").textContent = `保存済み（${new Date(state.lastSavedAt).toLocaleString("ja-JP")}）`;
+    } else $("#statusText").textContent = "未保存";
+  }
+  function renderUndoRedo() {
+    $("#btnUndo").disabled = state.undoStack.length === 0;
+    $("#btnRedo").disabled = state.redoStack.length === 0;
+  }
+
+  function syncBankControls() {
+    $("#bankMode").value = state.bank.infinite ? "infinite" : "finite";
+    $("#bankBalance").value = String(state.bank.balance ?? 0);
+    $("#bankBalance").disabled = state.bank.infinite;
+  }
+
+  function playerCard(id, name, balanceOrNull, isBank) {
+    const div = document.createElement("div");
+    div.className = "p" + (isBank ? " bank" : "");
+    div.dataset.id = id;
+    div.style.setProperty("--accent", getAccent(id));
+
+    const title = document.createElement("div");
+    title.className = "name";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.style.background = getAccent(id);
+    title.appendChild(dot);
+    title.appendChild(document.createTextNode(name));
+
+    const balWrap = document.createElement("div");
+    balWrap.className = "bal-wrap";
+    // map更新
+    balWrapMap.set(id, balWrap);
+
+    const bal = document.createElement("div");
+    bal.className = "bal mono";
+    if (balanceOrNull === null) bal.textContent = "∞";
+    else {
+      bal.textContent = fmt(balanceOrNull);
+      if (balanceOrNull < 0) bal.classList.add("neg");
+    }
+
+    balWrap.appendChild(bal);
+
+    const hint = document.createElement("div");
+    hint.className = "hint";
+    hint.textContent = "💸 をドラッグで送金";
+
+    const drag = document.createElement("div");
+    drag.className = "drag";
+    drag.textContent = "💸";
+    drag.draggable = true;
+
+    drag.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData("text/plain", id);
+      e.dataTransfer.effectAllowed = "move";
+    });
+
+    div.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      const toId = id;
+      const fromId = e.dataTransfer.getData("text/plain");
+      if (!fromId) return;
+      if (fromId === toId) {
+        div.classList.add("drop-bad");
+        div.classList.remove("drop-ok");
+      } else {
+        div.classList.add("drop-ok");
+        div.classList.remove("drop-bad");
+      }
+      e.dataTransfer.dropEffect = "move";
+    });
+
+    div.addEventListener("dragleave", () => div.classList.remove("drop-ok","drop-bad"));
+
+    div.addEventListener("drop", (e) => {
+      e.preventDefault();
+      div.classList.remove("drop-ok","drop-bad");
+      const toId = id;
+      const fromId = e.dataTransfer.getData("text/plain");
+      if (!fromId || fromId === toId) { toast("同じ相手には送れない"); return; }
+      openTransferModal(fromId, toId);
+    });
+
+    div.appendChild(title);
+    div.appendChild(balWrap);
+    div.appendChild(hint);
+    div.appendChild(drag);
+
+    return div;
+  }
+
+  function renderBank(){
+    syncBankControls();
+    const wrap = $("#bankWrap");
+    wrap.innerHTML = "";
+    wrap.appendChild(playerCard(state.bank.id, state.bank.name, state.bank.infinite ? null : state.bank.balance, true));
+  }
+
+  function renderPlayers() {
+    const wrap = $("#players");
+    wrap.innerHTML = "";
+    // ★順番維持：state.players配列の順（ソートしない）
+    for (const p of state.players) {
+      if (!p.active) continue;
+      wrap.appendChild(playerCard(p.id, p.name, p.balance, false));
+    }
+  }
+
+  function closeAllPalettes(){ $$(".palette.open").forEach(p => p.classList.remove("open")); }
+
+  function commitRename(playerId, newName){
+    const name = String(newName || "").trim();
+    const p = state.players.find(x => x.id === playerId);
+    if (!p) return false;
+
+    if (!name) { toast("名前が空"); return false; }
+    if (name === state.bank.name) { toast("銀行と同じ名前はNG"); return false; }
+    if (state.players.some(x => x.id !== playerId && x.name === name)) { toast("同じ名前がある"); return false; }
+
+    pushUndo("名前変更");
+    p.name = name;
+    renderAll();
+    toast("名前変更した");
+    return true;
+  }
+
+  function renderPlayerMgmt(){
+    const body = $("#pmBody");
+    body.innerHTML = "";
+
+    // ★順番維持：state.playersの順で表示（ソートしない）
+    for (const p of state.players) {
+      const tr = document.createElement("tr");
+
+      const tdColor = document.createElement("td");
+      tdColor.className = "color-cell";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "color-btn";
+      btn.title = "色を変更";
+
+      const sw = document.createElement("span");
+      sw.className = "sw";
+      sw.style.setProperty("--c", p.color || "#3b82f6");
+      btn.appendChild(sw);
+
+      const palette = document.createElement("div");
+      palette.className = "palette";
+
+      const swatches = document.createElement("div");
+      swatches.className = "swatches";
+
+      for (const c of COLOR_SWATCHES) {
+        const s = document.createElement("div");
+        s.className = "swatch";
+        s.style.background = c;
+        s.addEventListener("click", (e) => {
+          e.stopPropagation();
+          pushUndo("色変更");
+          p.color = c;
+          closeAllPalettes();
+          renderAll();
+        });
+        swatches.appendChild(s);
+      }
+      palette.appendChild(swatches);
+
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const isOpen = palette.classList.contains("open");
+        closeAllPalettes();
+        if (!isOpen) palette.classList.add("open");
+      });
+
+      tdColor.appendChild(btn);
+      tdColor.appendChild(palette);
+
+      // 名前クリックで編集
+      const tdName = document.createElement("td");
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "name-edit";
+      nameSpan.textContent = p.name;
+      nameSpan.title = "クリックで編集（Enterで確定 / Escでキャンセル）";
+      tdName.appendChild(nameSpan);
+
+      const startEdit = () => {
+        const input = document.createElement("input");
+        input.className = "name-input";
+        input.value = p.name;
+        tdName.innerHTML = "";
+        tdName.appendChild(input);
+        input.focus();
+        input.select();
+
+        const cancel = () => {
+          tdName.innerHTML = "";
+          tdName.appendChild(nameSpan);
+        };
+
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const ok = commitRename(p.id, input.value);
+            if (!ok) input.focus();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            cancel();
+          }
+        });
+        input.addEventListener("blur", () => {
+          if (input.value.trim() === p.name) cancel();
+          else commitRename(p.id, input.value);
+        });
+      };
+
+      nameSpan.addEventListener("click", (e) => {
+        e.stopPropagation();
+        startEdit();
+      });
+
+      const tdState = document.createElement("td");
+      tdState.innerHTML = p.active ? `<span class="pm-badge">有効</span>` : `<span class="pm-badge">無効</span>`;
+
+      const tdAct = document.createElement("td");
+      const actBtn = document.createElement("button");
+      actBtn.className = p.active ? "btn danger" : "btn";
+      actBtn.style.padding = "6px 10px";
+      actBtn.textContent = p.active ? "削除" : "復帰";
+      actBtn.addEventListener("click", () => {
+        if (p.active) {
+          if (!confirm(`${p.name} を削除（無効化）する？\nログは残るけど、送金候補から消える。`)) return;
+          pushUndo("プレイヤー削除");
+          p.active = false;
+          renderAll();
+        } else {
+          pushUndo("プレイヤー復帰");
+          p.active = true;
+          renderAll();
+        }
+      });
+      tdAct.appendChild(actBtn);
+
+      tr.appendChild(tdColor);
+      tr.appendChild(tdName);
+      tr.appendChild(tdState);
+      tr.appendChild(tdAct);
+      body.appendChild(tr);
+    }
+  }
+
+  function renderFilters() {
+    const sel = $("#filterActor");
+    const current = sel.value;
+    sel.innerHTML = `<option value="">関係者: 全員</option>`;
+    const opts = [
+      { id: state.bank.id, name: state.bank.name },
+      ...state.players.map(p => ({ id: p.id, name: p.name + (p.active ? "" : "（無効）") }))
+    ];
+    for (const o of opts) {
+      const op = document.createElement("option");
+      op.value = o.id;
+      op.textContent = o.name;
+      sel.appendChild(op);
+    }
+    if ([...sel.options].some(o => o.value === current)) sel.value = current;
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+  }
+
+  function renderLogMini(){
+    const body = $("#logMiniBody");
+    body.innerHTML = "";
+    const txs = state.transactions.slice(-10).reverse();
+
+    for (const tx of txs){
+      const tr = document.createElement("tr");
+      tr.title = "クリックで取り消し（逆取引を追加）";
+
+      const tdTime = document.createElement("td");
+      tdTime.className = "mono";
+      tdTime.textContent = tx.time ?? new Date(tx.ts).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"});
+
+      const tdRoute = document.createElement("td");
+      tdRoute.innerHTML = `<span class="pill">${escapeHtml(getAccountName(tx.fromId))} → ${escapeHtml(getAccountName(tx.toId))}</span>`;
+
+      const tdAmt = document.createElement("td");
+      tdAmt.className = "mono";
+      tdAmt.innerHTML = `<span class="amt neg">-${fmt(tx.amount)}</span>`;
+
+      tr.appendChild(tdTime);
+      tr.appendChild(tdRoute);
+      tr.appendChild(tdAmt);
+
+      tr.addEventListener("click", () => addReverse(tx));
+      body.appendChild(tr);
+    }
+    if (!txs.length){
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 3;
+      td.className = "muted";
+      td.textContent = "まだログがない";
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+  }
+
+  function addReverse(tx){
+    const reverse = {
+      fromId: tx.toId,
+      toId: tx.fromId,
+      amount: tx.amount,
+      tag: "取り消し",
+      memo: `取り消し: ${tx.tag}${tx.memo ? " / " + tx.memo : ""}`,
+    };
+    pushUndo("取り消し");
+    const ok = applyTransfer(reverse);
+    if (ok) toast("取り消しを追加した");
+    else {
+      state.undoStack.pop();
+      renderUndoRedo();
+    }
+  }
+
+  function renderLogFull() {
+    const actor = $("#filterActor").value;
+    const tag = $("#filterTag").value;
+    const text = $("#filterText").value.trim().toLowerCase();
+
+    const rows = state.transactions.filter(tx => {
+      if (actor && !(tx.fromId === actor || tx.toId === actor)) return false;
+      if (tag && tx.tag !== tag) return false;
+      if (text && !(tx.memo || "").toLowerCase().includes(text)) return false;
+      return true;
+    });
+
+    const body = $("#logBody");
+    body.innerHTML = "";
+
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const tx = rows[i];
+      const tr = document.createElement("tr");
+      tr.title = "クリックで取り消し（逆取引を追加）";
+
+      const tdTime = document.createElement("td");
+      tdTime.className = "mono";
+      tdTime.textContent = tx.time ?? new Date(tx.ts).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"});
+
+      const tdRoute = document.createElement("td");
+      tdRoute.textContent = `${getAccountName(tx.fromId)} → ${getAccountName(tx.toId)}`;
+
+      const tdAmt = document.createElement("td");
+      tdAmt.className = "mono";
+      tdAmt.innerHTML = `<span class="amt neg">-${fmt(tx.amount)}</span>`;
+
+      const tdTag = document.createElement("td");
+      tdTag.innerHTML = `<span class="pill">${tx.tag || ""}</span>`;
+
+      const tdMemo = document.createElement("td");
+      tdMemo.innerHTML = tx.memo ? `<span class="pill">${escapeHtml(tx.memo)}</span>` : `<span class="muted">—</span>`;
+
+      tr.appendChild(tdTime);
+      tr.appendChild(tdRoute);
+      tr.appendChild(tdAmt);
+      tr.appendChild(tdTag);
+      tr.appendChild(tdMemo);
+
+      tr.addEventListener("click", () => addReverse(tx));
+      body.appendChild(tr);
+    }
+  }
+
+  /*** Transfer Modal ***/
+  let modalCtx = null;
+
+  function openTransferModal(fromId, toId) {
+    closeAllPalettes();
+    modalCtx = { fromId, toId };
+    $("#modalRoute").textContent = `${getAccountName(fromId)} → ${getAccountName(toId)}`;
+    $("#modalAmount").value = "0";
+    $("#modalMemo").value = "";
+    $("#modalTag").value = "取引";
+    $("#modalBackdrop").style.display = "flex";
+    setTimeout(() => $("#modalAmount").focus(), 0);
+  }
+  function closeModal() {
+    $("#modalBackdrop").style.display = "none";
+    modalCtx = null;
+  }
+  function confirmModal() {
+    if (!modalCtx) return;
+    const amount = clampInt($("#modalAmount").value);
+    const tag = $("#modalTag").value || "取引";
+    const memo = $("#modalMemo").value || "";
+
+    pushUndo("送金");
+    const ok = applyTransfer({ ...modalCtx, amount, tag, memo });
+    if (ok) {
+      closeModal();
+      toast("送金した");
+    } else {
+      state.undoStack.pop();
+      renderUndoRedo();
+    }
+  }
+
+  $("#btnCloseModal").addEventListener("click", closeModal);
+  $("#btnCancel").addEventListener("click", closeModal);
+  $("#btnConfirm").addEventListener("click", confirmModal);
+
+  $$("#modalBackdrop [data-delta]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const d = clampInt(btn.dataset.delta);
+      const cur = clampInt($("#modalAmount").value);
+      const next = Math.max(0, cur + d);
+      $("#modalAmount").value = String(next);
+      $("#modalAmount").focus();
+    });
+  });
+
+  /*** Drawer ***/
+  const openDrawer = () => {
+    $("#drawerBackdrop").style.display = "block";
+    $("#drawer").classList.add("open");
+  };
+  const closeDrawer = () => {
+    $("#drawerBackdrop").style.display = "none";
+    $("#drawer").classList.remove("open");
+    closeAllPalettes();
+  };
+  $("#btnOpenDrawer").addEventListener("click", openDrawer);
+  $("#btnCloseDrawer").addEventListener("click", closeDrawer);
+  $("#drawerBackdrop").addEventListener("click", closeDrawer);
+
+  /*** Full Log Modal ***/
+  const openLog = () => { $("#logBackdrop").style.display = "flex"; };
+  const closeLog = () => { $("#logBackdrop").style.display = "none"; };
+  $("#btnOpenLog").addEventListener("click", openLog);
+  $("#btnCloseLog").addEventListener("click", closeLog);
+  $("#logBackdrop").addEventListener("click", (e) => { if (e.target === $("#logBackdrop")) closeLog(); });
+
+  /*** Controls ***/
+  function nextAutoName(){
+    // A, B, C... を順に（既存と被らないように進める）
+    const used = new Set(state.players.map(p => p.name));
+    let i = 0;
+    while (true){
+      const name = String.fromCharCode("A".charCodeAt(0) + (i % 26)) + (i >= 26 ? String(Math.floor(i/26)+1) : "");
+      if (!used.has(name) && name !== state.bank.name) return name;
+      i++;
+      if (i > 500) return uid().slice(0,4).toUpperCase();
+    }
+  }
+
+  $("#btnAddPlayer").addEventListener("click", () => {
+    const name = nextAutoName();
+    const usedColors = new Set(state.players.map(p => p.color));
+    const pick = COLOR_SWATCHES.find(c => !usedColors.has(c)) || COLOR_SWATCHES[state.players.length % COLOR_SWATCHES.length];
+
+    pushUndo("プレイヤー追加");
+    state.players.push({ id: uid(), name, balance: 1500, active: true, color: pick });
+    renderAll();
+    toast(`追加: ${name}`);
+  });
+
+  $("#btnSetInitialAll").addEventListener("click", () => {
+    const v = prompt("全員の所持金をいくらにする？（数値）", "1500");
+    if (v === null) return;
+    const n = clampInt(v);
+    pushUndo("一括セット");
+    state.players = state.players.map(p => ({ ...p, balance: n }));
+    renderAll();
+    toast("一括セットした");
+  });
+
+  $("#bankMode").addEventListener("change", () => {
+    const mode = $("#bankMode").value;
+    pushUndo("銀行設定");
+    state.bank.infinite = (mode === "infinite");
+    if (!state.bank.infinite) state.bank.balance = clampInt($("#bankBalance").value);
+    renderAll();
+  });
+  $("#bankBalance").addEventListener("change", () => {
+    if (state.bank.infinite) return;
+    pushUndo("銀行残高");
+    state.bank.balance = clampInt($("#bankBalance").value);
+    renderAll();
+  });
+
+  $("#btnUndo").addEventListener("click", doUndo);
+  $("#btnRedo").addEventListener("click", doRedo);
+
+  function doUndo() {
+    if (!state.undoStack.length) return;
+    state.redoStack.push(snapshot());
+    const snap = state.undoStack.pop();
+    restoreFromSnap(snap);
+    renderAll();
+    toast("Undo");
+  }
+  function doRedo() {
+    if (!state.redoStack.length) return;
+    state.undoStack.push(snapshot());
+    const snap = state.redoStack.pop();
+    restoreFromSnap(snap);
+    renderAll();
+    toast("Redo");
+  }
+
+  $("#btnSaveLocal").addEventListener("click", saveLocal);
+
+  $("#btnReset").addEventListener("click", () => {
+    if (!confirm("全部初期化する？（Local保存も上書きされる）")) return;
+    state = defaultState();
+    renderAll();
+    saveLocal();
+  });
+
+  $("#filterActor").addEventListener("change", renderLogFull);
+  $("#filterTag").addEventListener("change", renderLogFull);
+  $("#filterText").addEventListener("input", () => {
+    clearTimeout(renderLogFull._t);
+    renderLogFull._t = setTimeout(renderLogFull, 120);
+  });
+
+  $("#btnExport").addEventListener("click", () => {
+    const exportObj = { version: 8, exportedAt: Date.now(), bank: state.bank, players: state.players, transactions: state.transactions };
+    const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `monopoly-cash-${nowYYYYMMDD_HHMMSS()}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast("Exportした");
+  });
+
+  $("#btnImport").addEventListener("click", () => $("#fileImport").click());
+  $("#fileImport").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const o = JSON.parse(text);
+      if (!o.bank || !Array.isArray(o.players) || !Array.isArray(o.transactions)) { toast("形式が違う"); return; }
+      pushUndo("Import");
+      state.bank = o.bank;
+      state.players = o.players.map((p,i) => ({
+        color: p.color || COLOR_SWATCHES[i%COLOR_SWATCHES.length],
+        active: (p.active ?? true),
+        ...p
+      }));
+      state.transactions = o.transactions;
+      renderAll();
+      toast("Importした");
+    } catch {
+      toast("読み込み失敗");
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  document.addEventListener("click", () => closeAllPalettes());
+
+  document.addEventListener("keydown", (e) => {
+    if ($("#modalBackdrop").style.display === "flex") {
+      if (e.key === "Escape") { e.preventDefault(); closeModal(); }
+      if (e.key === "Enter") { e.preventDefault(); confirmModal(); }
+      return;
+    }
+    if ($("#logBackdrop").style.display === "flex") {
+      if (e.key === "Escape") { e.preventDefault(); closeLog(); }
+      return;
+    }
+    if ($("#drawer").classList.contains("open")) {
+      if (e.key === "Escape") { e.preventDefault(); closeDrawer(); }
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) doRedo(); else doUndo();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveLocal(); }
+  });
+
+  window.addEventListener("beforeunload", (e) => {
+    if (state.undoStack.length) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
